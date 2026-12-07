@@ -17,11 +17,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: 取得原始碼
         uses: actions/checkout@v4
@@ -43,6 +40,24 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./public
+
+  # actions/deploy-pages 會在步驟一開始就列出本 run 的 artifact。
+  # 與 upload-pages-artifact 放在同一個 job 時，成品剛 finalized 的幾百毫秒內
+  # 常常還列不出來，於是回報 Found 0 artifact(s)
+  # （https://github.com/actions/deploy-pages/issues/451）。
+  # 與此工作流程相近的約 2MB 成品，公開探測裡最慢約 6 秒才看得到。
+  # 上傳與部署拆成兩個 job，並在部署前再等 20 秒，讓列舉趕上。
+  # 不要在失敗的同一輪 run 裡重跑上傳：第二份同名成品會變成
+  # Multiple artifacts，部署一樣會失敗。
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 等待成品可被列舉
+        run: sleep 20
 
       - name: 部署到 GitHub Pages
         id: deployment
